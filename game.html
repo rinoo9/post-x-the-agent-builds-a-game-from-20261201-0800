@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Coin Catch — built from one prompt</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #191419; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+// Coin Catch — a tiny browser game built from ONE prompt:
+// "Golden coins fall from the sky. Move the basket with arrow keys or
+//  touch to catch them. +1 per coin. Miss 3 and it's game over."
+// ?demo=1 lets the basket play itself, so the game can be watched hands-free.
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const DEMO = new URLSearchParams(location.search).has('demo');
+
+let W = 0, H = 0, scale = 1;
+function resize() {
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  canvas.width = W * devicePixelRatio; canvas.height = H * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  scale = Math.min(W / 540, H / 960);
+}
+addEventListener('resize', resize); resize();
+
+const basket = { x: 0, w: 120, h: 34, speed: 620 };
+basket.x = 0;
+let coins = [], score = 0, missed = 0, over = false, overAt = 0, spawnIn = 0.4;
+let keys = {};
+
+function spawnCoin() {
+  coins.push({ x: 30 + Math.random() * (W - 60), y: -30, r: 26 * scale + 8, vy: (240 + Math.random() * 160) * scale + 60, spin: Math.random() * Math.PI * 2 });
+}
+
+function reset() {
+  coins = []; score = 0; missed = 0; over = false; spawnIn = 0.3;
+  basket.x = W / 2 - basket.w / 2;
+}
+
+function lowestCoin() {
+  let best = null;
+  for (const c of coins) if (!best || c.y > best.y) best = c;
+  return best;
+}
+
+let last = performance.now();
+function frame(now) {
+  let dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (over) {
+    if (now - overAt > 1200 && DEMO) reset();
+  } else {
+    spawnIn -= dt;
+    if (spawnIn <= 0) { spawnCoin(); spawnIn = 0.55 + Math.random() * 0.45; }
+    const target = DEMO ? lowestCoin() : null;
+    if (target) {
+      const want = target.x - basket.w / 2;
+      const step = basket.speed * scale * dt;
+      basket.x += Math.max(-step, Math.min(step, want - basket.x));
+    } else {
+      if (keys.ArrowLeft || keys.a) basket.x -= basket.speed * scale * dt;
+      if (keys.ArrowRight || keys.d) basket.x += basket.speed * scale * dt;
+    }
+    basket.x = Math.max(0, Math.min(W - basket.w, basket.x));
+    const by = H - 90 * scale - basket.h;
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const c = coins[i];
+      c.y += c.vy * dt; c.spin += dt * 6;
+      if (c.y + c.r >= by && c.y - c.r <= by + basket.h && c.x >= basket.x - 6 && c.x <= basket.x + basket.w + 6) {
+        coins.splice(i, 1); score++;
+      } else if (c.y - c.r > H) {
+        coins.splice(i, 1); missed++;
+        if (missed >= 3) { over = true; overAt = now; }
+      }
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+function draw() {
+  ctx.fillStyle = '#191419';
+  ctx.fillRect(0, 0, W, H);
+  // sky dots
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  for (let i = 0; i < 40; i++) {
+    const x = (i * 97) % W, y = (i * 173) % (H * 0.7);
+    ctx.fillRect(x, y, 3, 3);
+  }
+  // coins
+  for (const c of coins) {
+    const wob = Math.cos(c.spin) * 0.35 + 0.65;
+    ctx.fillStyle = '#FFC93C';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.r * wob, c.r, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFE08A';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.r * 0.62 * wob, c.r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#B97F00';
+    ctx.font = `bold ${Math.round(c.r * 0.9)}px sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('$', c.x, c.y + 1);
+  }
+  // basket
+  const by = H - 90 * scale - basket.h;
+  ctx.fillStyle = '#FF2E88';
+  ctx.beginPath();
+  ctx.roundRect(basket.x, by, basket.w, basket.h, 12);
+  ctx.fill();
+  ctx.fillStyle = '#FF7AB8';
+  ctx.fillRect(basket.x + 8, by + 6, basket.w - 16, 6);
+  // score
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `bold ${Math.round(84 * scale + 20)}px sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  ctx.fillText(String(score), W / 2, 36);
+  ctx.font = `bold ${Math.round(30 * scale + 8)}px sans-serif`;
+  ctx.fillStyle = '#FF2E88';
+  ctx.fillText('COIN CATCH', W / 2, 36 + 84 * scale + 34);
+  // lives
+  ctx.textAlign = 'right';
+  ctx.font = `${Math.round(44 * scale + 10)}px sans-serif`;
+  ctx.fillText('♥'.repeat(3 - missed) + '♡'.repeat(missed), W - 24, 40);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.font = `${Math.round(24 * scale + 6)}px sans-serif`;
+  ctx.fillText(DEMO ? 'DEMO · auto-play' : '← → move · catch the coins', 24, 44);
+  if (over) {
+    ctx.fillStyle = 'rgba(25,20,25,0.72)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `bold ${Math.round(96 * scale + 24)}px sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('GAME OVER', W / 2, H / 2 - 60);
+    ctx.fillStyle = '#FFC93C';
+    ctx.font = `bold ${Math.round(64 * scale + 16)}px sans-serif`;
+    ctx.fillText('SCORE ' + score, W / 2, H / 2 + 60);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = `${Math.round(30 * scale + 8)}px sans-serif`;
+    ctx.fillText(DEMO ? 'restarting…' : 'tap to play again', W / 2, H / 2 + 150);
+  }
+}
+
+addEventListener('keydown', e => { keys[e.key] = true; });
+addEventListener('keyup', e => { keys[e.key] = false; });
+addEventListener('pointermove', e => {
+  if (DEMO) return;
+  basket.x = e.clientX - basket.w / 2;
+});
+addEventListener('pointerdown', () => { if (over && !DEMO) reset(); });
+
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
